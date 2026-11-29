@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>Cameroun — jumeau numérique du réseau mobile (données synthétiques)</title>
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
@@ -48,6 +48,36 @@
   #resume { z-index:10; position:absolute; top:16px; left:50%; transform:translateX(-50%); display:none; padding:9px 18px; background:var(--blue); color:#fff; border:0; border-radius:999px; font-size:13px; cursor:pointer; }
   #hint { position:absolute; left:16px; bottom:16px; font-size:11px; color:var(--mut); }
   .tip { font-size:12px; line-height:1.5; } .tip b { font-size:13px; }
+  #free .sm { display:none; }
+  html, body { overscroll-behavior:none; touch-action:manipulation; }
+
+  /* ───── phone ───── */
+  @media (max-width: 700px) {
+    #bar { top:calc(10px + env(safe-area-inset-top)); left:10px; right:10px; transform:none; flex-wrap:wrap; gap:8px 6px; padding:8px 12px 10px; border-radius:18px; }
+    #bar #restart { display:none; }
+    #bar #prev, #bar #next { padding:4px 10px; font-size:20px; }
+    #play { width:34px; height:34px; }
+    #count { margin-left:auto; min-width:0; }
+    #free { padding:6px 12px !important; font-size:12px !important; }
+    #free .lg { display:none; } #free .sm { display:inline; }
+    #acts { order:10; width:100%; gap:6px; }
+    .act { flex:var(--n,1) 1 0; min-width:0; }
+    .act .lbl { display:none; }
+    .dashes { gap:3px; }
+    .dash { flex:1; width:auto; height:4px; }
+
+    #card { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); width:auto; padding:14px 16px 12px; max-height:40vh; overflow-y:auto; border-radius:12px; }
+    #kicker { font-size:10px; margin-bottom:5px; }
+    #title { font-size:18px; margin-bottom:7px; }
+    #narr p { font-size:13px; line-height:1.45; margin-bottom:5px; }
+    #tags { margin-top:8px; } #tags span { font-size:10px; padding:3px 8px; }
+
+    #panel { top:auto; bottom:calc(10px + env(safe-area-inset-bottom)); left:10px; right:10px; width:auto; max-height:52vh; overflow-y:auto; font-size:14px; }
+    #panel label { padding:5px 0; }
+    #resume { top:calc(10px + env(safe-area-inset-top)); }
+    .maplibregl-ctrl-top-right { display:none; }
+    #hint { top:calc(112px + env(safe-area-inset-top)); bottom:auto; left:12px; font-size:9px; opacity:.65; max-width:70%; }
+  }
 </style>
 </head>
 <body>
@@ -60,7 +90,7 @@
   <div id="acts"></div>
   <span id="count"></span>
   <button id="restart" title="Recommencer">↺</button>
-  <button id="free">✕ Explorer librement</button>
+  <button id="free">✕ <span class="lg">Explorer librement</span><span class="sm">Explorer</span></button>
 </div>
 
 <div id="card">
@@ -113,8 +143,20 @@ const CAM = {
   nord:     { center:[13.85,9.7],  zoom:7.3,  pitch:56, bearing: 22 },
 };
 
-// country-wide cameras are tuned for a 1876x1293 viewport; scale the zoom for other window sizes
-const fitZoom = z => z + Math.log2(Math.min(innerWidth / 1876, innerHeight / 1293));
+const isPhone = () => innerWidth < 700 && innerWidth < innerHeight;
+// Country-wide cameras are tuned for a 1876x1293 landscape window, with a fixed offset on a portrait phone;
+// close-up cameras were tuned for 1500x950 and are only pulled back on smaller screens.
+function adjustCam(cam) {
+  const w = innerWidth, h = innerHeight, c = { ...cam };
+  if (cam.fit) {
+    if (isPhone()) { c.zoom = cam.zoom - 1.95 + Math.log2(Math.min(w / 390, h / 844)); c.pitch = Math.min(cam.pitch, 42); }
+    else c.zoom = cam.zoom + Math.log2(Math.min(w / 1876, h / 1293));
+  } else {
+    c.zoom = cam.zoom + Math.min(0, Math.log2(Math.min(w / 1500, h / 950)));
+    if (isPhone()) c.pitch = Math.min(cam.pitch, 55);
+  }
+  return c;
+}
 
 /* ───────── state ───────── */
 const view = {
@@ -132,7 +174,7 @@ let hexScale = 0, prioScale = 0, hexTarget = 0, prioTarget = 0;
 
 /* ───────── map ───────── */
 const map = new maplibregl.Map({
-  container: "map", center: CAM.pays.center, zoom: CAM.pays.zoom + Math.log2(Math.min(innerWidth / 1876, innerHeight / 1293)), pitch: CAM.pays.pitch, bearing: CAM.pays.bearing,
+  container: "map", ...(({ center, zoom, pitch, bearing }) => ({ center, zoom, pitch, bearing }))(adjustCam(CAM.pays)),
   minZoom: 4.5, maxZoom: 14, maxPitch: 80, attributionControl: false,
   style: {
     version: 8,
@@ -417,7 +459,7 @@ function applyStep(i, instant) {
   }, instant ? 0 : 280);
 
   let cam = typeof st.cam === "function" ? st.cam() : st.cam;
-  if (cam.fit) cam = { ...cam, zoom: fitZoom(cam.zoom) };
+  cam = adjustCam(cam);
   map.stop();
   if (instant) {
     map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing });
@@ -441,7 +483,7 @@ function buildBar() {
   ACTS.forEach((name, a) => {
     const idxs = steps.map((s, i) => [s, i]).filter(([s]) => s.act === a);
     if (!idxs.length) return;
-    const el = document.createElement("div"); el.className = "act" + (steps[stepIdx].act === a ? " on" : "");
+    const el = document.createElement("div"); el.className = "act" + (steps[stepIdx].act === a ? " on" : ""); el.style.setProperty("--n", idxs.length);
     el.innerHTML = `<div class="lbl">${name}</div><div class="dashes"></div>`;
     const dashes = el.querySelector(".dashes");
     idxs.forEach(([, i]) => {
