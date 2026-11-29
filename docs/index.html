@@ -465,7 +465,7 @@ function applyStep(i, instant) {
     map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing });
     startOrbit(st);
   } else {
-    map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, duration: cam.duration / SP, curve: 1.5, essential: true });
+    map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, duration: cam.duration * 0.7 / SP, curve: 1.5, essential: true });
     map.once("moveend", () => startOrbit(st));
   }
   buildBar(); schedule(st.duration / SP);
@@ -587,7 +587,9 @@ function wire() {
 }
 
 fetch("data.json").then(r => r.json()).then(d => {
-  prep(d); steps = buildSteps(); wire();
+  prep(d); steps = buildSteps();
+  steps.forEach(st => { st.duration = Math.max(6000, Math.round(st.duration * 0.55)); });  // shorter wait between steps
+  wire();
   const q = new URLSearchParams(location.search);
   const start = Math.min(steps.length - 1, +(q.get("step") || 0));
   if (q.has("pause")) playing = false;
