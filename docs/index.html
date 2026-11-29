@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Cameroun — jumeau numérique du réseau mobile (données synthétiques)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
+<style>
+  :root { --bg:#0b1020; --panel:rgba(10,15,30,.88); --line:#222c47; --txt:#e3e9f7; --mut:#7f8cab; --cy:#38bdf8; --blue:#3b5bff; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--txt); font-family:"Inter",-apple-system,"Segoe UI",sans-serif; overflow:hidden; }
+  #map { position:absolute; inset:0; }
+
+  /* progress bar */
+  #bar { z-index:10; white-space:nowrap; position:absolute; top:16px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; padding:10px 18px; background:var(--panel); border:1px solid var(--line); border-radius:999px; backdrop-filter:blur(8px); box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  #bar button { background:none; border:0; color:var(--mut); cursor:pointer; font-size:15px; padding:4px 6px; }
+  #bar button:hover { color:var(--txt); }
+  #play { width:36px; height:36px; border-radius:50% !important; background:var(--blue) !important; color:#fff !important; display:flex; align-items:center; justify-content:center; padding:0 !important; font-size:13px !important; }
+  #acts { display:flex; gap:18px; }
+  .act { display:flex; flex-direction:column; gap:6px; }
+  .act .lbl { font-size:9.5px; letter-spacing:.09em; text-transform:uppercase; color:#4b5675; font-weight:600; }
+  .act.on .lbl { color:var(--txt); }
+  .dashes { display:flex; gap:4px; }
+  .dash { width:20px; height:5px; border-radius:3px; background:#232d48; overflow:hidden; cursor:pointer; }
+  .dash i { display:block; height:100%; width:0; background:var(--cy); }
+  .dash.done i { width:100%; }
+  #count { color:var(--mut); font-size:12px; font-variant-numeric:tabular-nums; min-width:38px; }
+  #free { border:1px solid var(--line) !important; border-radius:999px !important; color:var(--txt) !important; padding:7px 14px !important; font-size:13px !important; }
+
+  /* caption card */
+  #card { z-index:10; position:absolute; right:28px; bottom:28px; width:500px; padding:20px 24px 18px; background:rgba(8,12,24,.86); border:1px solid var(--line); border-radius:14px; backdrop-filter:blur(8px); transition:opacity .4s, transform .4s; }
+  #card.hide { opacity:0; transform:translateY(12px); }
+  #kicker { color:var(--cy); font-size:11px; letter-spacing:.12em; text-transform:uppercase; font-weight:600; margin-bottom:8px; }
+  #title { font-size:23px; font-weight:600; line-height:1.2; margin:0 0 10px; }
+  #narr p { margin:0 0 7px; font-size:14px; line-height:1.5; color:#bfc9e3; }
+  #tags { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  #tags span { font-size:11px; padding:4px 10px; border-radius:6px; border:1px solid #5a2a3c; color:#ffb3c4; background:rgba(120,30,60,.15); }
+
+  /* free-explore panel */
+  #panel { z-index:10; position:absolute; top:16px; left:16px; width:250px; padding:14px 16px; background:var(--panel); border:1px solid var(--line); border-radius:12px; font-size:13px; display:none; }
+  #panel h1 { font-size:14px; margin:0 0 10px; }
+  .sec { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--mut); margin:10px 0 5px; }
+  #panel label { display:flex; align-items:center; gap:8px; padding:2px 0; cursor:pointer; }
+  .sw { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .n { margin-left:auto; color:var(--mut); font-variant-numeric:tabular-nums; }
+  #panel select { width:100%; background:#121a30; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:5px; }
+  #resume { z-index:10; position:absolute; top:16px; left:50%; transform:translateX(-50%); display:none; padding:9px 18px; background:var(--blue); color:#fff; border:0; border-radius:999px; font-size:13px; cursor:pointer; }
+  #hint { position:absolute; left:16px; bottom:16px; font-size:11px; color:var(--mut); }
+  .tip { font-size:12px; line-height:1.5; } .tip b { font-size:13px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="bar">
+  <button id="prev" title="Précédent (←)">‹</button>
+  <button id="play" title="Lecture / pause (espace)">▶</button>
+  <button id="next" title="Suivant (→)">›</button>
+  <div id="acts"></div>
+  <span id="count"></span>
+  <button id="restart" title="Recommencer">↺</button>
+  <button id="free">✕ Explorer librement</button>
+</div>
+
+<div id="card">
+  <div id="kicker"></div>
+  <h2 id="title"></h2>
+  <div id="narr"></div>
+  <div id="tags"></div>
+</div>
+
+<div id="panel">
+  <h1>Réseau d'antennes — Cameroun</h1>
+  <div class="sec">Couleur</div>
+  <select id="mode">
+    <option value="branche">Départ (branche)</option>
+    <option value="operateur">Opérateur</option>
+    <option value="etat">État</option>
+    <option value="energie">Énergie</option>
+    <option value="charge">Charge</option>
+  </select>
+  <div class="sec">Opérateurs</div><div id="ops"></div>
+  <div class="sec">État</div><div id="sts"></div>
+  <div class="sec">Couches</div>
+  <label><input type="checkbox" data-l="hex"> Densité 3D (hexagones)</label>
+  <label><input type="checkbox" data-l="links" checked> Liaisons</label>
+  <label><input type="checkbox" data-l="backbone" checked> Backbone</label>
+  <label><input type="checkbox" data-l="flow"> Flux de trafic</label>
+  <label><input type="checkbox" data-l="cov"> Couverture</label>
+  <label><input type="checkbox" data-l="columns"> Colonnes de charge</label>
+</div>
+<button id="resume">▶ Reprendre la visite</button>
+<div id="hint">Données synthétiques · Frontières geoBoundaries (CC BY 3.0)</div>
+
+<script>
+/* ───────── constants ───────── */
+const PALETTE = ["#ff5c8a","#ffa726","#34d399","#38bdf8","#a78bfa","#a3e635","#6f7dff","#2dd4bf","#f43f5e","#facc15","#60a5fa","#4ade80"]
+  .map(h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)]);
+const OP_COLOR = { Orange:[255,121,0], MTN:[255,203,5], Nexttel:[233,69,96], Camtel:[64,156,255] };
+const ENERGY_COLOR = { "réseau":[125,140,185], "solaire":[255,214,10], "groupe électrogène":[255,107,53] };
+const DOT = [175,185,255];
+const RED = [255,59,48], AMBER = [255,176,32];
+const ACTS = ["Prologue","Connaître","Anticiper","Agir","Décider","Épilogue"];
+
+const CAM = {
+  pays:     { center:[12.9, 6.6],  zoom:5.95, pitch:50, bearing:-12 },
+  paysHaut: { center:[12.9, 6.6],  zoom:6.05, pitch:58, bearing: 14 },
+  corridor: { center:[10.65,3.95], zoom:8.3,  pitch:60, bearing:-72 },
+  douala:   { center:[9.80, 4.08], zoom:10.1, pitch:62, bearing:-22 },
+  doualaQ:  { center:[9.74, 4.04], zoom:12.0, pitch:65, bearing: 18 },
+  ouest:    { center:[10.35,5.65], zoom:8.7,  pitch:58, bearing:-32 },
+  nord:     { center:[13.85,9.7],  zoom:7.3,  pitch:56, bearing: 22 },
+};
+
+/* ───────── state ───────── */
+const view = {
+  layers: new Set(["links","sites","hubs","backbone"]),
+  colorMode: "branche",
+  ops: new Set(Object.keys(OP_COLOR)),
+  sts: new Set(["actif","dégradé","hors service"]),
+  sel: null,         // selected failed site (object) or null
+  covNear: false,    // show only coverage near the selected site
+};
+let DATA = null, S = [], HUB = {}, FAIL = null, STATS = {}, IMPACT = new Set();
+let mode = "story", stepIdx = 0, playing = true, stepStart = 0, stepElapsed = 0, timer = null, steps = [];
+const SP = +(new URLSearchParams(location.search).get("speed") || 1);  // ?speed=10 plays the tour 10x faster (testing)
+let hexScale = 0, prioScale = 0, hexTarget = 0, prioTarget = 0;
+
+/* ───────── map ───────── */
+const map = new maplibregl.Map({
+  container: "map", center: CAM.pays.center, zoom: CAM.pays.zoom, pitch: CAM.pays.pitch, bearing: CAM.pays.bearing,
+  minZoom: 4.5, maxZoom: 14, maxPitch: 80, attributionControl: false,
+  style: {
+    version: 8,
+    sources: {
+      regions: { type: "geojson", data: new URL("regions.geo.json", location.href).href },
+    },
+    layers: [
+      { id: "bg", type: "background", paint: { "background-color": "#0a0f1e" } },
+      { id: "fill", type: "fill", source: "regions", paint: { "fill-color": "#16223f" } },
+      { id: "line", type: "line", source: "regions", paint: { "line-color": "#46608f", "line-width": 1.1, "line-opacity": 0.8 } },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [], getTooltip });
+map.addControl(overlay);
+
+/* ───────── data prep ───────── */
+function bend(a, b, i) {
+  const mx = (a[0]+b[0])/2, my = (a[1]+b[1])/2;
+  const dx = b[0]-a[0], dy = b[1]-a[1];
+  const r = (Math.abs(Math.sin(i*12.9898)*43758.5453) % 1) - 0.5;
+  return [mx - dy*r*0.28, my + dx*r*0.28];
+}
+function prep(d) {
+  DATA = d; S = d.sites;
+  d.hubs.forEach(h => { h.pos = [h.lon, h.lat]; HUB[h.name] = h; });
+  const size = new Array(S.length).fill(1);
+  S.forEach((s, i) => { s.i = i; s.pos = [s.lon, s.lat]; s.col = PALETTE[s.br % PALETTE.length]; });
+  for (let i = S.length - 1; i >= 0; i--) if (S[i].pi >= 0) size[S[i].pi] += size[i];
+  S.forEach((s, i) => {
+    const tgt = s.pi >= 0 ? S[s.pi].pos : HUB[s.hub].pos;
+    s.path = [s.pos, bend(s.pos, tgt, i), tgt];
+    s.size = size[i];
+  });
+  d.backbone.forEach((b, i) => { b.path = [b.a, bend(b.a, b.b, i + 500), b.b]; });
+
+  // trips for animated traffic: backbone + feeder roots
+  const trips = [];
+  d.backbone.forEach((b, i) => { trips.push({ path: b.path, t0: (i * 397) % 3500, dur: 1500 + b.km * 6, color: [120,215,255] }); });
+  S.filter(s => s.pi === -1).forEach((s, i) => {
+    trips.push({ path: [s.path[2], s.path[1], s.path[0]], t0: (i * 613) % 3500, dur: 1200, color: s.col });
+  });
+  d.trips = trips;
+
+  // failed site with the biggest dependent subtree
+  FAIL = S.filter(s => s.status === "hors service").sort((a, b) => (b.size >= 8 ? b.hubKm : 0) - (a.size >= 8 ? a.hubKm : 0))[0];
+  IMPACT = new Set();
+  const dep = new Array(S.length).fill(false);
+  for (let i = 0; i < S.length; i++) { const p = S[i].pi; if (p >= 0 && (p === FAIL.i || dep[p])) { dep[i] = true; IMPACT.add(i); } }
+  const rate = k => { const g = S.filter(s => s.power === k); return Math.round(1000 * g.filter(s => s.status === "hors service").length / g.length) / 10; };
+  STATS = {
+    total: S.length, down: S.filter(s => s.status === "hors service").length, deg: S.filter(s => s.status === "dégradé").length,
+    hubs: d.hubs.length, rateGrid: rate("réseau"), rateSolar: rate("solaire"), rateGen: rate("groupe électrogène"),
+    saturated: S.filter(s => s.hub === "Douala" && s.load >= 85).length,
+    doualaN: S.filter(s => s.hub === "Douala").length,
+  };
+}
+function chain(s) { const out = []; let c = s; while (c) { out.push(c); c = c.pi >= 0 ? S[c.pi] : null; } return out; }
+function near(s, km) {
+  const k = Math.cos(s.lat * Math.PI / 180) * 111.32;
+  return S.filter(o => o !== s && Math.hypot((o.lon - s.lon) * k, (o.lat - s.lat) * 110.57) <= km);
+}
+
+/* ───────── colors ───────── */
+const loadColor = l => l < 50 ? [52,211,153] : l < 75 ? [250,204,21] : l < 90 ? [251,146,60] : [244,63,94];
+function dotColor(s) {
+  if (view.sel && IMPACT.has(s.i)) return [255,228,170,255];
+  switch (view.colorMode) {
+    case "operateur": return [...OP_COLOR[s.op], 240];
+    case "energie":   return [...ENERGY_COLOR[s.power], s.power === "réseau" ? 150 : 245];
+    case "charge":    return [...loadColor(s.load), 240];
+    case "etat":
+      return s.status === "hors service" ? [...RED, 255] : s.status === "dégradé" ? [...AMBER, 255] : [125,140,185, 95];
+    default:          return [...DOT, 235];
+  }
+}
+function lineColor(s) {
+  if (view.sel) return IMPACT.has(s.i) ? [255,170,110,235] : [...s.col, 40];
+  switch (view.colorMode) {
+    case "operateur": return [...OP_COLOR[s.op], 200];
+    case "branche":   return [...s.col, 235];
+    default:          return [95,115,170, 70];
+  }
+}
+
+/* ───────── layers ───────── */
+let filtKey = "", filtered = [];
+function visible() {
+  const k = [...view.ops].join() + "|" + [...view.sts].join();
+  if (k !== filtKey) { filtKey = k; filtered = S.filter(s => view.ops.has(s.op) && view.sts.has(s.status)); }
+  return filtered;
+}
+const HEX_COLORS = [[30,58,138],[37,99,235],[6,182,212],[52,211,153],[250,204,21],[251,113,133]];
+const PRIO_COLORS = [[250,204,21],[251,146,60],[239,68,68],[190,18,60]];
+const getPos = d => d.pos, getPath = d => d.path;
+// flat (ground-level) layers: no depth test, so overlapping circles/dots never z-fight; drawn in layer order
+const FLAT = { depthCompare: "always", depthWriteEnabled: false };
+const hexMaterial = { ambient: 0.55, diffuse: 0.6, shininess: 40, specularColor: [70,85,130] };
+let PRIO_DATA = null;
+
+function buildLayers(now) {
+  const L = view.layers, sites = visible();
+  const sel = view.sel, selChain = sel ? chain(sel) : [];
+  const trigger = [view.colorMode, sel && sel.i, filtKey];
+  const pulse = (now % 1600) / 1600;
+  const layers = [];
+
+  if (hexScale > 0.01) layers.push(new deck.HexagonLayer({
+    id: "hex", data: S, getPosition: getPos, radius: 11000, coverage: 0.78, extruded: true,
+    elevationScale: hexScale, elevationRange: [0, 26000], upperPercentile: 100, colorRange: HEX_COLORS, elevationScaleType: "quantile", colorScaleType: "quantile",
+    opacity: Math.min(0.95, 0.2 + hexScale), material: hexMaterial,
+  }));
+  if (prioScale > 0.01) {
+    PRIO_DATA = PRIO_DATA || S.filter(s => s.status !== "actif");
+    layers.push(new deck.HexagonLayer({
+      id: "prio", data: PRIO_DATA, getPosition: getPos, radius: 15000, coverage: 0.85, extruded: true,
+      getElevationWeight: d => d.status === "hors service" ? 3 : 1, elevationAggregation: "SUM",
+      getColorWeight: d => d.status === "hors service" ? 3 : 1, colorAggregation: "SUM",
+      elevationScale: prioScale, elevationRange: [0, 30000], upperPercentile: 100, colorRange: PRIO_COLORS, elevationScaleType: "quantile", colorScaleType: "quantile",
+      opacity: Math.min(0.95, 0.2 + prioScale), material: hexMaterial,
+    }));
+  }
+  if (L.has("cov")) {
+    const data = view.covNear && sel ? near(sel, 16) : sites.filter(s => s.status !== "hors service");
+    layers.push(new deck.ScatterplotLayer({
+      id: "cov", parameters: FLAT, data, getPosition: getPos, getRadius: d => d.radius * 1000, radiusUnits: "meters",
+      getFillColor: d => [...(view.colorMode === "operateur" ? OP_COLOR[d.op] : d.col), view.covNear ? 30 : 16], stroked: false,
+      updateTriggers: { getFillColor: [view.colorMode, view.covNear], getPosition: [view.covNear, sel && sel.i] },
+    }));
+  }
+  if (L.has("links")) layers.push(new deck.PathLayer({
+    id: "links", parameters: FLAT, data: sites, getPath, getColor: lineColor, getWidth: d => d.pi === -1 ? 3 : 2, widthUnits: "pixels",
+    capRounded: true, jointRounded: true, updateTriggers: { getColor: trigger },
+  }));
+  if (L.has("backbone")) layers.push(new deck.PathLayer({
+    id: "backbone", parameters: FLAT, data: DATA.backbone, getPath, getColor: [110,210,255,220], getWidth: 3.4, widthUnits: "pixels", capRounded: true, jointRounded: true,
+  }));
+  if (L.has("flow")) layers.push(new deck.TripsLayer({
+    id: "flow", parameters: FLAT, data: DATA.trips, getPath: d => d.path,
+    getTimestamps: d => [d.t0, d.t0 + d.dur * 0.5, d.t0 + d.dur], getColor: d => d.color,
+    currentTime: (now * 0.9) % 5200, trailLength: 1100, fadeTrail: true, widthMinPixels: 3.2, capRounded: true, jointRounded: true,
+  }));
+  if (L.has("columns")) layers.push(new deck.ColumnLayer({
+    id: "columns", data: sites, getPosition: getPos, diskResolution: 6, radius: 230, extruded: true,
+    getElevation: d => d.status === "hors service" ? 0 : d.load * 55, getFillColor: d => [...loadColor(d.load), 235],
+    material: hexMaterial, updateTriggers: { getFillColor: [filtKey] },
+  }));
+  if (sel && selChain.length) {
+    const p = []; selChain.forEach(s => p.push(...s.path.slice(0, 2))); p.push(HUB[sel.hub].pos);
+    layers.push(new deck.PathLayer({ id: "sel-glow", parameters: FLAT, data: [{ p }], getPath: d => d.p, getColor: [255,90,90,70], getWidth: 14, widthUnits: "pixels", capRounded: true, jointRounded: true }));
+    layers.push(new deck.PathLayer({ id: "sel-core", parameters: FLAT, data: [{ p }], getPath: d => d.p, getColor: [255,140,120,255], getWidth: 3, widthUnits: "pixels", capRounded: true, jointRounded: true }));
+  }
+  if (L.has("sites")) {
+    layers.push(new deck.ScatterplotLayer({
+      id: "sites", parameters: FLAT, data: sites, pickable: true, getPosition: getPos,
+      getRadius: d => ({ "2G":220, "3G":260, "4G":320, "5G":420 }[d.tech]), radiusUnits: "meters", radiusMinPixels: 2.4, radiusMaxPixels: 6.5, billboard: true,
+      getFillColor: dotColor, stroked: true, lineWidthUnits: "pixels",
+      getLineWidth: d => d.status === "hors service" ? 2 : d.status === "dégradé" ? 1.4 : 0,
+      getLineColor: d => d.status === "hors service" ? [...RED, 255] : [...AMBER, 255],
+      updateTriggers: { getFillColor: trigger },
+    }));
+  }
+  if (L.has("pulse")) layers.push(new deck.ScatterplotLayer({
+    id: "pulse", parameters: FLAT, data: sites.filter(s => s.status === "hors service"), getPosition: getPos,
+    getRadius: 9, radiusUnits: "pixels", billboard: true, radiusScale: 1 + pulse * 3.2, filled: false, stroked: true,
+    getLineColor: [...RED, 255], getLineWidth: 2, lineWidthUnits: "pixels", opacity: 1 - pulse,
+  }));
+  if (sel) layers.push(new deck.ScatterplotLayer({
+    id: "sel-dot", parameters: FLAT, data: [sel], getPosition: getPos, getRadius: 12, radiusUnits: "pixels", billboard: true, radiusScale: 1 + pulse * 0.6,
+    getFillColor: [255,59,48,255], stroked: true, getLineColor: [255,255,255,255], getLineWidth: 2, lineWidthUnits: "pixels",
+  }));
+  if (L.has("hubs")) {
+    layers.push(new deck.ScatterplotLayer({
+      id: "hubs", parameters: FLAT, data: DATA.hubs, pickable: true, getPosition: getPos, radiusUnits: "pixels", billboard: true,
+      getRadius: d => 3.5 + Math.sqrt(d.pop) / 8, getFillColor: [10,15,30], stroked: true,
+      getLineColor: [255,255,255,235], getLineWidth: 2, lineWidthUnits: "pixels",
+    }));
+    layers.push(new deck.TextLayer({
+      id: "labels", parameters: FLAT, data: DATA.hubs.filter(h => h.pop >= 100), getPosition: getPos, getText: d => d.name,
+      getSize: d => d.pop > 1000 ? 15 : 12, getColor: [227,233,247,255], getPixelOffset: [0, -20],
+      fontFamily: "Inter, sans-serif", characterSet: "auto", outlineWidth: 3, outlineColor: [10,15,30,255], fontSettings: { sdf: true },
+    }));
+  }
+  return layers;
+}
+
+function getTooltip({ object, layer }) {
+  if (!object) return null;
+  const box = { background: "#0a0f1eee", border: "1px solid #222c47", borderRadius: "8px", color: "#e3e9f7", padding: "8px 10px" };
+  if (layer.id === "sites") {
+    const s = object, c = s.status === "actif" ? "#34c759" : s.status === "dégradé" ? "#ffb020" : "#ff3b30";
+    return { style: box, html: `<div class="tip"><b>${s.id}</b><br>${s.op} · ${s.tech} (${s.bands})<br>
+      État : <b style="color:${c}">${s.status}</b><br>Charge ${s.load}% · pylône ${s.height} m<br>
+      Énergie : ${s.power} · backhaul ${s.backhaul}<br>Hub ${s.hub} (${s.hubKm} km) · ${s.size - 1} site(s) en aval</div>` };
+  }
+  if (layer.id === "hubs") return { style: box, html: `<div class="tip"><b>Hub ${object.name}</b><br>${object.pop.toLocaleString("fr-FR")} k habitants</div>` };
+  return null;
+}
+
+/* ───────── story ───────── */
+function buildSteps() {
+  const f = n => n.toLocaleString("fr-FR");
+  return [
+    { act:0, kicker:"Prologue · Données synthétiques", title:"Un réseau mobile national, vu d'en haut",
+      narr: () => [`${f(STATS.total)} antennes, quatre opérateurs, ${STATS.hubs} hubs : la hauteur de chaque colonne mesure la densité de sites.`],
+      tags:["Hexagones 3D","Densité"], cam:{...CAM.pays, duration:2600}, orbit:18,
+      layers:["hubs"], color:"branche", duration:10000, hex:1 },
+    { act:0, kicker:"Prologue · L'échelle", title:"Deux métropoles, un pays à relier",
+      narr: () => ["Douala et Yaoundé concentrent la majorité des sites. Le reste du pays est relié par un backbone qui suit les grands axes routiers."],
+      tags:["Backbone","Hubs"], cam:{...CAM.paysHaut, duration:4200}, orbit:-16,
+      layers:["hubs","backbone"], color:"branche", duration:11000, hex:1 },
+
+    { act:1, kicker:"Acte 1 · Connaître", title:"Le trafic circule sur le backbone",
+      narr: () => ["Entre Douala, Edéa et Yaoundé, le corridor le plus dense du pays : chaque point lumineux est un flux de données entre hubs."],
+      tags:["Backbone","Flux animé"], cam:{...CAM.corridor, duration:4600}, orbit:20,
+      layers:["hubs","backbone","flow","links","sites"], color:"branche", duration:12000, hex:0 },
+    { act:1, kicker:"Acte 1 · Connaître", title:"Chaque couleur, un départ de backhaul",
+      narr: () => [`À Douala, ${f(STATS.doualaN)} sites se raccordent au hub par des branches indépendantes.`, "Chaque branche porte une couleur : on voit d'un coup d'œil ce qui dépend de quoi."],
+      tags:["Topologie","Branches"], cam:{...CAM.douala, duration:4400}, orbit:-20,
+      layers:["hubs","links","sites","flow"], color:"branche", duration:13000, hex:0 },
+    { act:1, kicker:"Acte 1 · Connaître", title:"Quatre opérateurs, un même territoire",
+      narr: () => ["Orange, MTN, Nexttel et Camtel se partagent les quartiers. Chaque pastille est un site, colorée par son opérateur, avec sa zone de couverture."],
+      tags:["Opérateurs","Couverture"], cam:{...CAM.doualaQ, duration:4200}, orbit:24,
+      layers:["hubs","links","cov","sites"], color:"operateur", duration:12000, hex:0 },
+    { act:1, kicker:"Acte 1 · Connaître", title:"Au nord, des sites isolés et autonomes",
+      narr: () => ["Garoua, Maroua, Ngaoundéré : les sites sont rares, reliés par faisceau hertzien ou satellite, souvent alimentés au solaire ou au groupe électrogène."],
+      tags:["Énergie","Zones rurales"], cam:{...CAM.nord, duration:5000}, orbit:-18,
+      layers:["hubs","links","sites","backbone"], color:"energie", duration:12000, hex:0 },
+
+    { act:2, kicker:"Acte 2 · Anticiper", title:"Où sont les pannes ?",
+      narr: () => [`${STATS.down} sites hors service et ${STATS.deg} dégradés sur ${f(STATS.total)}.`, "Les anneaux rouges signalent les sites tombés : ils se répartissent sur tout le territoire, avec des poches en zone rurale."],
+      tags:["Alarmes","État du réseau"], cam:{...CAM.pays, duration:4800}, orbit:12,
+      layers:["hubs","links","sites","pulse"], color:"etat", duration:12000, hex:0 },
+    { act:2, kicker:"Acte 2 · Anticiper", title:"Les pannes suivent l'énergie",
+      narr: () => [`Taux de sites hors service selon la source d'énergie : réseau ${STATS.rateGrid} %, solaire ${STATS.rateSolar} %, groupe électrogène ${STATS.rateGen} %.`, "Dans ces données synthétiques, les sites hors réseau électrique tombent plus souvent : carburant, batteries, maintenance."],
+      tags:["Énergie","Corrélation"], cam:{...CAM.ouest, duration:4600}, orbit:-16,
+      layers:["hubs","links","sites","pulse"], color:"energie", duration:13000, hex:0 },
+    { act:2, kicker:"Acte 2 · Anticiper", title:"Saturation à Douala",
+      narr: () => [`${STATS.saturated} sites de Douala dépassent 85 % de charge.`, "La hauteur des colonnes montre le niveau de charge : les plus hautes sont les prochaines à saturer."],
+      tags:["Charge","Colonnes 3D"], cam:{...CAM.douala, zoom:10.7, pitch:66, bearing:-35, duration:4600}, orbit:30,
+      layers:["hubs","columns"], color:"charge", duration:13000, hex:0 },
+
+    { act:3, kicker:"Acte 3 · Agir", title:"Isoler la branche touchée",
+      narr: () => [`${FAIL.id} (${FAIL.hub}, ${FAIL.op}) est hors service.`, `Dans cette topologie, ${FAIL.size - 1} sites en aval passent par lui pour remonter vers le hub : le chemin est tracé en rouge.`],
+      tags:["Impact","Chemin vers le hub"], cam:() => ({ center: FAIL.pos, zoom: 9.6, pitch: 60, bearing: -25, duration: 5000 }), orbit:22,
+      layers:["hubs","links","sites","pulse"], color:"etat", sel:true, duration:13000, hex:0 },
+    { act:3, kicker:"Acte 3 · Agir", title:"Quelle couverture de repli ?",
+      narr: () => ["Les cercles montrent la couverture des sites voisins, dans un rayon de 16 km autour de la panne.", "Là où elle ne se recoupe pas, des abonnés perdent le réseau : l'équipe de terrain sait où se rendre en premier."],
+      tags:["Couverture","Intervention"], cam:() => ({ center: FAIL.pos, zoom: 10.6, pitch: 55, bearing: 15, duration: 3800 }), orbit:-20,
+      layers:["hubs","links","cov","sites","pulse"], color:"operateur", sel:true, covNear:true, duration:13000, hex:0 },
+
+    { act:4, kicker:"Acte 4 · Décider", title:"Où intervenir en priorité ?",
+      narr: () => ["Chaque colonne cumule les pannes (poids 3) et les dégradations (poids 1) d'une zone.", "Les plus hautes désignent les zones où envoyer les équipes et les budgets de maintenance."],
+      tags:["Priorisation","Hexagones 3D"], cam:{...CAM.paysHaut, duration:5200}, orbit:-14,
+      layers:["hubs","backbone"], color:"etat", duration:13000, hex:0, prio:1 },
+
+    { act:5, kicker:"Épilogue", title:"À vous d'explorer",
+      narr: () => ["Zoomez, inclinez, filtrez par opérateur ou par état. Passez la souris sur un site pour voir sa fiche."],
+      tags:["Exploration libre"], cam:{...CAM.pays, duration:4200}, orbit:10,
+      layers:["hubs","backbone","links","sites"], color:"branche", duration:9000, hex:0 },
+  ];
+}
+
+function applyStep(i, instant) {
+  stepIdx = Math.max(0, Math.min(steps.length - 1, i));
+  const st = steps[stepIdx];
+  view.layers = new Set(st.layers); view.colorMode = st.color;
+  view.sel = st.sel ? FAIL : null; view.covNear = !!st.covNear;
+  view.ops = new Set(Object.keys(OP_COLOR)); view.sts = new Set(["actif","dégradé","hors service"]);
+  hexTarget = st.hex || 0; prioTarget = st.prio || 0;
+  if (st.sel) view.layers.add("pulse");
+
+  const card = document.getElementById("card");
+  card.classList.add("hide");
+  setTimeout(() => {
+    document.getElementById("kicker").textContent = st.kicker;
+    document.getElementById("title").textContent = st.title;
+    document.getElementById("narr").innerHTML = st.narr().map(t => `<p>${t}</p>`).join("");
+    document.getElementById("tags").innerHTML = st.tags.map(t => `<span>${t}</span>`).join("");
+    card.classList.remove("hide");
+  }, instant ? 0 : 280);
+
+  const cam = typeof st.cam === "function" ? st.cam() : st.cam;
+  map.stop();
+  if (instant) {
+    map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing });
+    startOrbit(st);
+  } else {
+    map.flyTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing, duration: cam.duration / SP, curve: 1.5, essential: true });
+    map.once("moveend", () => startOrbit(st));
+  }
+  buildBar(); schedule(st.duration / SP);
+}
+// slow camera orbit while the step is on screen: keeps the 3D view alive
+function startOrbit(st) {
+  if (!st.orbit || mode !== "story" || steps[stepIdx] !== st) return;
+  const left = Math.max(2500 / SP, st.duration / SP - (performance.now() - stepStart));
+  map.easeTo({ bearing: map.getBearing() + st.orbit, duration: left, easing: t => t, essential: true });
+}
+
+/* progress bar */
+function buildBar() {
+  const acts = document.getElementById("acts"); acts.innerHTML = "";
+  ACTS.forEach((name, a) => {
+    const idxs = steps.map((s, i) => [s, i]).filter(([s]) => s.act === a);
+    if (!idxs.length) return;
+    const el = document.createElement("div"); el.className = "act" + (steps[stepIdx].act === a ? " on" : "");
+    el.innerHTML = `<div class="lbl">${name}</div><div class="dashes"></div>`;
+    const dashes = el.querySelector(".dashes");
+    idxs.forEach(([, i]) => {
+      const d = document.createElement("div"); d.className = "dash" + (i < stepIdx ? " done" : ""); d.innerHTML = "<i></i>";
+      d.onclick = () => { stopTimer(); applyStep(i); };
+      if (i === stepIdx) d.querySelector("i").id = "curfill";
+      dashes.appendChild(d);
+    });
+    acts.appendChild(el);
+  });
+  document.getElementById("count").textContent = `${stepIdx + 1}/${steps.length}`;
+  document.getElementById("play").textContent = playing ? "❚❚" : "▶";
+  fillAnim(steps[stepIdx].duration, 0);
+}
+function fillAnim(dur, from) {
+  const f = document.getElementById("curfill"); if (!f) return;
+  f.style.transition = "none"; f.style.width = (from * 100) + "%";
+  if (!playing) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = `width ${dur * (1 - from)}ms linear`; f.style.width = "100%"; }));
+}
+
+/* autoplay timing */
+function stopTimer() { clearTimeout(timer); timer = null; }
+function advance() { if (stepIdx < steps.length - 1) applyStep(stepIdx + 1); else { playing = false; buildBar(); } }
+function schedule(ms) {
+  stopTimer(); stepStart = performance.now(); stepElapsed = 0;
+  if (!playing || mode !== "story") return;
+  timer = setTimeout(advance, ms);
+}
+function togglePlay() {
+  const st = steps[stepIdx];
+  if (playing) {
+    stepElapsed += performance.now() - stepStart; stopTimer(); playing = false; map.stop();
+    const f = document.getElementById("curfill");
+    if (f) { const w = f.getBoundingClientRect().width / f.parentElement.getBoundingClientRect().width; f.style.transition = "none"; f.style.width = (w * 100) + "%"; }
+  } else {
+    playing = true; stepStart = performance.now();
+    timer = setTimeout(advance, Math.max(1500, st.duration - stepElapsed));
+    fillAnim(st.duration, stepElapsed / st.duration);
+  }
+  document.getElementById("play").textContent = playing ? "❚❚" : "▶";
+}
+function go(d) { stopTimer(); applyStep(stepIdx + d); }
+
+/* free mode */
+function setMode(m) {
+  mode = m;
+  const story = m === "story";
+  document.getElementById("bar").style.display = story ? "flex" : "none";
+  document.getElementById("card").style.display = story ? "block" : "none";
+  document.getElementById("panel").style.display = story ? "none" : "block";
+  document.getElementById("resume").style.display = story ? "none" : "block";
+  if (!story) {
+    stopTimer(); map.stop();
+    prioTarget = 0; hexTarget = 0; view.sel = null; view.covNear = false;
+    view.layers = new Set(["links","sites","hubs","backbone"]);
+    document.querySelectorAll("#panel [data-l]").forEach(c => c.checked = view.layers.has(c.dataset.l));
+    document.getElementById("mode").value = view.colorMode;
+  }
+}
+
+/* ───────── loop ───────── */
+function frame(now) {
+  hexScale += (hexTarget - hexScale) * 0.045; prioScale += (prioTarget - prioScale) * 0.045;
+  if (Math.abs(hexTarget - hexScale) < 0.003) hexScale = hexTarget;
+  if (Math.abs(prioTarget - prioScale) < 0.003) prioScale = prioTarget;
+  if (DATA) overlay.setProps({ layers: buildLayers(now) });
+  requestAnimationFrame(frame);
+}
+
+/* ───────── wiring ───────── */
+function checklist(el, items, set, colorOf) {
+  el.innerHTML = "";
+  items.forEach(([key, count]) => {
+    const l = document.createElement("label");
+    l.innerHTML = `<input type="checkbox" checked><span class="sw" style="background:${colorOf(key)}"></span>${key}<span class="n">${count}</span>`;
+    l.querySelector("input").addEventListener("change", e => e.target.checked ? set.add(key) : set.delete(key));
+    el.appendChild(l);
+  });
+}
+function wire() {
+  document.getElementById("prev").onclick = () => go(-1);
+  document.getElementById("next").onclick = () => go(1);
+  document.getElementById("play").onclick = togglePlay;
+  document.getElementById("restart").onclick = () => { stopTimer(); playing = true; applyStep(0); };
+  document.getElementById("free").onclick = () => setMode("free");
+  document.getElementById("resume").onclick = () => { setMode("story"); playing = true; applyStep(stepIdx); };
+  document.getElementById("mode").onchange = e => { view.colorMode = e.target.value; };
+  document.querySelectorAll("#panel [data-l]").forEach(c => c.onchange = () => {
+    c.checked ? view.layers.add(c.dataset.l) : view.layers.delete(c.dataset.l);
+    if (c.dataset.l === "hex") hexTarget = c.checked ? 1 : 0;
+  });
+  window.addEventListener("keydown", e => {
+    if (mode !== "story") return;
+    if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); else if (e.key === " ") { e.preventDefault(); togglePlay(); }
+  });
+  const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`, count = k => S.reduce((m, s) => (m[s[k]] = (m[s[k]] || 0) + 1, m), {});
+  const oc = count("op"), sc = count("status"), st = { "actif": "#34c759", "dégradé": "#ffb020", "hors service": "#ff3b30" };
+  checklist(document.getElementById("ops"), Object.keys(OP_COLOR).map(k => [k, oc[k] || 0]), view.ops, k => rgb(OP_COLOR[k]));
+  checklist(document.getElementById("sts"), Object.keys(st).map(k => [k, sc[k] || 0]), view.sts, k => st[k]);
+}
+
+fetch("data.json").then(r => r.json()).then(d => {
+  prep(d); steps = buildSteps(); wire();
+  const q = new URLSearchParams(location.search);
+  const start = Math.min(steps.length - 1, +(q.get("step") || 0));
+  if (q.has("pause")) playing = false;
+  const go0 = () => {
+    applyStep(start, q.has("step"));
+    if (q.has("free")) setMode("free");
+    if (q.has("step")) { hexScale = hexTarget; prioScale = prioTarget; }
+  };
+  go0();
+  requestAnimationFrame(frame);
+});
+</script>
+</body>
+</html>
