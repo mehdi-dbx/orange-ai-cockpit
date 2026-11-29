@@ -104,14 +104,17 @@ const RED = [255,59,48], AMBER = [255,176,32];
 const ACTS = ["Prologue","Connaître","Anticiper","Agir","Décider","Épilogue"];
 
 const CAM = {
-  pays:     { center:[12.9, 6.6],  zoom:5.95, pitch:50, bearing:-12 },
-  paysHaut: { center:[12.9, 6.6],  zoom:6.05, pitch:58, bearing: 14 },
+  pays:     { center:[12.9, 6.6],  zoom:6.82, fit:true, pitch:50, bearing:-12 },
+  paysHaut: { center:[12.9, 6.6],  zoom:6.92, fit:true, pitch:58, bearing: 14 },
   corridor: { center:[10.65,3.95], zoom:8.3,  pitch:60, bearing:-72 },
   douala:   { center:[9.80, 4.08], zoom:10.1, pitch:62, bearing:-22 },
   doualaQ:  { center:[9.74, 4.04], zoom:12.0, pitch:65, bearing: 18 },
   ouest:    { center:[10.35,5.65], zoom:8.7,  pitch:58, bearing:-32 },
   nord:     { center:[13.85,9.7],  zoom:7.3,  pitch:56, bearing: 22 },
 };
+
+// country-wide cameras are tuned for a 1876x1293 viewport; scale the zoom for other window sizes
+const fitZoom = z => z + Math.log2(Math.min(innerWidth / 1876, innerHeight / 1293));
 
 /* ───────── state ───────── */
 const view = {
@@ -129,7 +132,7 @@ let hexScale = 0, prioScale = 0, hexTarget = 0, prioTarget = 0;
 
 /* ───────── map ───────── */
 const map = new maplibregl.Map({
-  container: "map", center: CAM.pays.center, zoom: CAM.pays.zoom, pitch: CAM.pays.pitch, bearing: CAM.pays.bearing,
+  container: "map", center: CAM.pays.center, zoom: CAM.pays.zoom + Math.log2(Math.min(innerWidth / 1876, innerHeight / 1293)), pitch: CAM.pays.pitch, bearing: CAM.pays.bearing,
   minZoom: 4.5, maxZoom: 14, maxPitch: 80, attributionControl: false,
   style: {
     version: 8,
@@ -413,7 +416,8 @@ function applyStep(i, instant) {
     card.classList.remove("hide");
   }, instant ? 0 : 280);
 
-  const cam = typeof st.cam === "function" ? st.cam() : st.cam;
+  let cam = typeof st.cam === "function" ? st.cam() : st.cam;
+  if (cam.fit) cam = { ...cam, zoom: fitZoom(cam.zoom) };
   map.stop();
   if (instant) {
     map.jumpTo({ center: cam.center, zoom: cam.zoom, pitch: cam.pitch, bearing: cam.bearing });
